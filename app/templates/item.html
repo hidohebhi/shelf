@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name }} - Shelf{% endblock %}
+{% block content %}
+<a class="back" href="/">Back to collection</a>
+
+<section class="detail">
+  <div class="thumb big {{ item.kind }}">
+    {% if item.image_url %}<img src="{{ item.image_url }}" alt="">{% endif %}
+  </div>
+  <div>
+    <h1>{{ item.name }}</h1>
+    <p class="meta">{{ [item.kind|capitalize, item.platform, item.series]|select|join(', ') }}</p>
+    {% if not item.external_id %}
+      <form method="post" action="/items/{{ item.id }}/delete" class="inline"
+            onsubmit="return confirm('Delete this item and all its copies?')">
+        <button class="link danger" type="submit">Delete item</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+
+<h2>Your copies</h2>
+{% if copies %}
+  <ul class="copies">
+    {% for c in copies %}
+      <li>
+        <span class="tag {{ 'own' if c.status == 'owned' else 'wish' }}">{{ c.status|capitalize }}</span>
+        <span>{{ [c.condition|capitalize if c.condition else none,
+                  ('$%.2f'|format(c.price)) if c.price is not none else none,
+                  c.purchase_date|string if c.purchase_date else none,
+                  c.notes]|select|join(', ') or 'No details' }}</span>
+        <span class="actions">
+          {% if c.status == 'wishlist' %}
+            <form method="post" action="/copies/{{ c.id }}/own" class="inline"><button class="link" type="submit">Mark as owned</button></form>
+          {% endif %}
+          <form method="post" action="/copies/{{ c.id }}/delete" class="inline"><button class="link danger" type="submit">Remove</button></form>
+        </span>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">You haven't added a copy or wishlist entry for this yet.</p>
+{% endif %}
+
+<form method="post" action="/items/{{ item.id }}/copies" class="copy-form">
+  <h3>Add a copy</h3>
+  <label>Status
+    <select name="status"><option value="owned">Owned</option><option value="wishlist">Wishlist</option></select>
+  </label>
+  <label>Condition
+    <select name="condition"><option value="">Not set</option>{% for c in conditions %}<option value="{{ c }}">{{ c|capitalize }}</option>{% endfor %}</select>
+  </label>
+  <label>Price paid <input name="price" inputmode="decimal" placeholder="0.00"></label>
+  <label>Purchase date <input name="purchase_date" type="date"></label>
+  <label class="wide">Notes <input name="notes" placeholder="Where you bought it, edition, etc."></label>
+  <button type="submit">Add copy</button>
+</form>
+
+{% if item.kind == 'amiibo' or links %}
+  <h2>{{ 'Games that support this amiibo' if item.kind == 'amiibo' else 'Amiibo that work with this game' }}</h2>
+  {% if links %}
+    <p class="count">You own {{ owned_links }} of {{ links|length }}.</p>
+    <ul class="links">
+      {% for l in links %}
+        <li>
+          <a href="/items/{{ l.item.id }}">{{ l.item.name }}</a>
+          <span class="meta">{{ l.item.platform or l.item.series or '' }}</span>
+          {% if l.owned %}<span class="tag own">Owned</span>{% endif %}
+          {% if l.usage %}<div class="usage">{{ l.usage }}</div>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">No compatibility data for this item.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

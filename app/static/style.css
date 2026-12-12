@@ -1,0 +1,83 @@
+:root {
+  --bg: #f2f4f3; --panel: #ffffff; --ink: #18262b; --muted: #5d6e73;
+  --line: #d5dcdc; --accent: #0e6b5c; --accent-ink: #ffffff;
+  --wish: #a4590b; --danger: #a12a2a;
+  --font: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121a1d; --panel: #1a252a; --ink: #e6eeee; --muted: #93a5a9;
+    --line: #2c3b40; --accent: #4fc3ad; --accent-ink: #0b1a17;
+    --wish: #e0a050; --danger: #e07a7a;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); }
+a { color: var(--accent); }
+main { max-width: 68rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
+h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+h2 { margin: 2rem 0 .5rem; font-size: 1.15rem; }
+h3 { margin: 0 0 .5rem; font-size: 1rem; grid-column: 1 / -1; }
+
+.top { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center;
+  padding: .75rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; font-size: 1.2rem; color: var(--ink); text-decoration: none; }
+.top nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; }
+.top nav a { text-decoration: none; }
+
+form.inline { display: inline; margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 6px;
+  padding: .45rem .9rem; cursor: pointer; }
+button.link { background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+button.danger { color: var(--danger); }
+input, select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: .45rem .6rem; min-width: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.notice { background: var(--panel); border-left: 4px solid var(--accent); padding: .6rem .9rem; border-radius: 4px; }
+.stats { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1rem 0; color: var(--muted); }
+.stats b { color: var(--ink); font-size: 1.25rem; margin-right: .2rem; }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.filters input[type=search] { flex: 1 1 14rem; }
+.count, .meta, .empty { color: var(--muted); }
+.count { margin: .25rem 0 .75rem; }
+
+.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+.card { position: relative; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: .6rem; }
+.card a { color: inherit; text-decoration: none; display: block; }
+.card .name { display: block; font-weight: 600; font-size: .92rem; line-height: 1.3; margin-top: .5rem; }
+.card .meta { display: block; font-size: .8rem; }
+.card:hover { border-color: var(--accent); }
+
+/* Amiibo sit on round bases; games get a squared cover. */
+.thumb { aspect-ratio: 1; display: grid; place-items: center; overflow: hidden;
+  background: var(--bg); border-radius: 10px; }
+.card.amiibo .thumb, .thumb.big.amiibo { border-radius: 50%; padding: 8%; }
+.thumb img { width: 100%; height: 100%; object-fit: contain; }
+.thumb.big { width: 11rem; flex: none; }
+
+.tag { display: inline-block; font-size: .75rem; font-weight: 600; padding: .05rem .5rem;
+  border-radius: 99px; border: 1px solid currentColor; }
+.tag.own { color: var(--accent); }
+.tag.wish { color: var(--wish); }
+.card .tag { position: absolute; top: .5rem; right: .5rem; background: var(--panel); }
+
+.pager { display: flex; gap: 1rem; justify-content: center; margin-top: 1.5rem; }
+.back { display: inline-block; margin: .5rem 0 1rem; }
+.detail { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; }
+
+.copies, .links { list-style: none; margin: 0; padding: 0; }
+.copies li, .links li { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: .6rem .8rem; margin-bottom: .5rem; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; }
+.copies .actions { margin-left: auto; display: flex; gap: .75rem; }
+.links .usage { flex-basis: 100%; color: var(--muted); font-size: .9rem; }
+
+.copy-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem;
+  align-items: end; margin-top: 1rem; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 1rem; max-width: 46rem; }
+.copy-form label { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); }
+.copy-form label.wide { grid-column: 1 / -1; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

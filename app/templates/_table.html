@@ -1,0 +1,37 @@
+{% if not items %}
+  <p class="empty">
+    {% if stats.catalog == 0 %}
+      Nothing here yet. Import the amiibo catalog from the menu, or add a game by hand.
+    {% else %}
+      No items match these filters.
+    {% endif %}
+  </p>
+{% else %}
+  <p class="count">{{ total }} item{{ '' if total == 1 else 's' }}</p>
+  <ul class="grid">
+    {% for it in items %}
+      {% set c = counts.get(it.id, {}) %}
+      <li class="card {{ it.kind }}">
+        <a href="/items/{{ it.id }}">
+          <div class="thumb">
+            {% if it.image_url %}<img loading="lazy" src="{{ it.image_url }}" alt="">{% endif %}
+          </div>
+          <span class="name">{{ it.name }}</span>
+          <span class="meta">{{ (it.series if it.kind == 'amiibo' else it.platform) or '' }}</span>
+        </a>
+        {% if c['owned'] %}
+          <span class="tag own">Owned{% if c['owned'] > 1 %} x{{ c['owned'] }}{% endif %}</span>
+        {% elif c['wishlist'] %}
+          <span class="tag wish">Wishlist</span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  {% if pages > 1 %}
+    <nav class="pager">
+      {% if page > 1 %}<a href="/?{{ qs }}&page={{ page - 1 }}">Previous</a>{% endif %}
+      <span>Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}<a href="/?{{ qs }}&page={{ page + 1 }}">Next</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endif %}
