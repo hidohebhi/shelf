@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .models import Compat, Item
 
-API_URL = os.environ.get("AMIIBO_API_URL", "https://www.amiiboapi.com/api").rstrip("/")
+API_URL = os.environ.get("AMIIBO_API_URL", "https://amiiboapi.org/api").rstrip("/")
 PLATFORM_KEYS = {"gamesSwitch": "Switch", "games3DS": "3DS", "gamesWiiU": "Wii U"}
 
 
