@@ -7,7 +7,7 @@ services:
       - "8000:8000"
     environment:
       DATA_DIR: /data
-      AMIIBO_API_URL: https://www.amiiboapi.com/api
+      AMIIBO_API_URL: https://amiiboapi.org/api
     volumes:
       - shelf-data:/data
 
