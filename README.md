@@ -21,6 +21,7 @@ PUID=1026 PGID=100 docker compose up -d
 ## What it does
 
 - Owned and wishlist entries, with condition (sealed, boxed, loose), price paid, purchase date and notes
+- Wishlist entries include an eBay search link and a manually maintained estimated price (add, update, or clear it on the item page); Shelf does not scrape eBay or require API credentials
 - Several copies of the same item
 - Amiibo page lists supported games and marks the ones you own; game page lists its amiibo
 - Search, filters, CSV export
@@ -29,6 +30,7 @@ PUID=1026 PGID=100 docker compose up -d
 ## Backup
 
 Everything lives in `data/collection.db`. Copy that file.
+On startup, Shelf safely adds the nullable wishlist estimate column to existing SQLite databases without replacing collection data.
 
 ## Notes
 

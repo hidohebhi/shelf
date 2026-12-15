@@ -4,10 +4,12 @@ import tempfile
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
 
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine, inspect  # noqa: E402
 
 from app import importer  # noqa: E402
-from app.db import SessionLocal  # noqa: E402
+from app.db import SessionLocal, migrate_schema  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models import Copy, Item  # noqa: E402
 
 SAMPLE = [
     {
@@ -49,8 +51,18 @@ def test_flow():
     r = client.get(f"/items/{game_id}")
     assert "You own 1 of 2" in r.text
 
-    client.post("/items/3/copies", data={"status": "wishlist"})
+    client.post("/items/3/copies", data={"status": "wishlist", "estimated_price": "9.50"})
     assert "Wishlist" in client.get("/?status=wishlist").text
+    wishlist_page = client.get("/items/3")
+    assert 'href="https://www.ebay.com/sch/i.html?_nkw=Link"' in wishlist_page.text
+    assert 'value="9.50"' in wishlist_page.text
+    client.post("/copies/2/estimate", data={"estimate": "12.25"})
+    assert 'value="12.25"' in client.get("/items/3").text
+    assert client.post("/copies/2/estimate", data={"estimate": "-1"}).status_code == 400
+    assert client.post("/copies/2/estimate", data={"estimate": "NaN"}).status_code == 400
+    client.post("/copies/2/estimate", data={"clear": "true"})
+    assert 'value=""' in client.get("/items/3").text
+    assert client.post("/copies/1/estimate", data={"estimate": "10"}).status_code == 400
     client.post("/copies/2/own")
     assert "$24.99" in client.get("/").text
 
@@ -60,5 +72,44 @@ def test_flow():
     assert client.post("/items/1/delete").status_code == 400  # imported = protected
 
     csv_text = client.get("/export.csv").text
-    assert csv_text.startswith("kind,name") and "Mario" in csv_text
+    assert csv_text.startswith("kind,name") and "estimated_price" in csv_text and "Mario" in csv_text
     assert client.get("/items/999").status_code == 404
+
+
+def test_ebay_search_url_encodes_item_text_and_owned_conversion_clears_estimate():
+    client = TestClient(app)
+    with SessionLocal() as db:
+        item = Item(kind="game", name="Metroid & Samus")
+        db.add(item)
+        db.flush()
+        copy = Copy(item_id=item.id, status="wishlist", estimated_price=25.0)
+        db.add(copy)
+        db.commit()
+        item_id, copy_id = item.id, copy.id
+
+    page = client.get(f"/items/{item_id}")
+    assert 'href="https://www.ebay.com/sch/i.html?_nkw=Metroid+%26+Samus"' in page.text
+    client.post(f"/copies/{copy_id}/own")
+    with SessionLocal() as db:
+        assert db.get(Copy, copy_id).estimated_price is None
+
+
+def test_adds_estimated_price_to_existing_copies_without_losing_data():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE copies (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL)"
+        )
+        connection.exec_driver_sql("INSERT INTO copies (id, item_id) VALUES (1, 42)")
+
+    migrate_schema(engine)
+    migrate_schema(engine)
+
+    with engine.connect() as connection:
+        assert "estimated_price" in {
+            column["name"] for column in inspect(connection).get_columns("copies")
+        }
+        assert connection.exec_driver_sql(
+            "SELECT id, item_id, estimated_price FROM copies"
+        ).one() == (1, 42, None)
+    engine.dispose()

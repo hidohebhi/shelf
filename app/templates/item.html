@@ -35,6 +35,19 @@
           {% endif %}
           <form method="post" action="/copies/{{ c.id }}/delete" class="inline"><button class="link danger" type="submit">Remove</button></form>
         </span>
+        {% if c.status == 'wishlist' %}
+          <div class="estimate-control">
+            <a href="{{ ebay_search_url }}" target="_blank" rel="noopener noreferrer">Search eBay</a>
+            <form method="post" action="/copies/{{ c.id }}/estimate" class="estimate-form">
+              <label>Estimated price
+                <input name="estimate" type="number" min="0" step="0.01" inputmode="decimal"
+                       value="{{ '%.2f'|format(c.estimated_price) if c.estimated_price is not none else '' }}">
+              </label>
+              <button type="submit">Save estimate</button>
+              <button class="secondary" type="submit" name="clear" value="true">Clear</button>
+            </form>
+          </div>
+        {% endif %}
       </li>
     {% endfor %}
   </ul>
@@ -47,6 +60,7 @@
   <label>Status
     <select name="status"><option value="owned">Owned</option><option value="wishlist">Wishlist</option></select>
   </label>
+  <label>Estimated price (wishlist) <input name="estimated_price" type="number" min="0" step="0.01" inputmode="decimal"></label>
   <label>Condition
     <select name="condition"><option value="">Not set</option>{% for c in conditions %}<option value="{{ c }}">{{ c|capitalize }}</option>{% endfor %}</select>
   </label>
