@@ -35,6 +35,7 @@ class Copy(Base):
     status: Mapped[str] = mapped_column(String(10), index=True)  # "owned" | "wishlist"
     condition: Mapped[str | None] = mapped_column(String(10))  # "sealed" | "boxed" | "loose"
     price: Mapped[float | None] = mapped_column(Float)
+    estimated_price: Mapped[float | None] = mapped_column(Float)
     purchase_date: Mapped[date | None] = mapped_column(Date)
     notes: Mapped[str | None] = mapped_column(Text)
 
