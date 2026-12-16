@@ -33,7 +33,7 @@ Place the project somewhere Apache can read, for example `/var/www/shelf`, and c
 sudo install -d -o www-data -g www-data -m 0750 /var/lib/shelf
 ```
 
-Create `/etc/apache2/sites-available/shelf.conf` (replace the `ServerName` and paths as appropriate):
+For a root-mounted site, create `/etc/apache2/sites-available/shelf.conf` (replace the `ServerName` and paths as appropriate):
 
 ```apache
 <VirtualHost *:80>
@@ -57,7 +57,32 @@ sudo apachectl configtest
 sudo systemctl reload apache2
 ```
 
-Shelf stores the database at `$DATA_DIR/collection.db`; set `DATA_DIR` in the Apache virtual host to a persistent path such as `/var/lib/shelf`. The Apache user (`www-data` in this example) must be able to write to that directory so SQLite can create/update the database and journal files. Keep it outside `public/`. If you deploy under a different account or distribution, use that web-server user instead.
+### Host under `/shelf/`
+
+To serve Shelf at `http://192.168.1.76/shelf/`, point an Apache `Alias` at the app's `public/` directory and set the matching base path. For example, with the project at `/var/www/shelf`:
+
+```apache
+<VirtualHost *:80>
+    ServerName 192.168.1.76
+    RedirectMatch 301 ^/shelf$ /shelf/
+    Alias /shelf/ /var/www/shelf/public/
+
+    <Location /shelf>
+        SetEnv APP_BASE_PATH /shelf
+        SetEnv DATA_DIR /var/lib/shelf
+    </Location>
+
+    <Directory /var/www/shelf/public>
+        Options FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+</VirtualHost>
+```
+
+The Alias makes `/var/www/shelf/public` the document root for requests under `/shelf/`; the included rewrite rules work from that aliased directory without a hard-coded `RewriteBase`. Keep `APP_BASE_PATH` exactly `/shelf` (no trailing slash). Leave it unset or empty for a root-mounted deployment. The `public/` directory is the only web-accessible part of the project.
+
+Shelf stores the database at `$DATA_DIR/collection.db`; set `DATA_DIR` in Apache to a persistent path such as `/var/lib/shelf`. The Apache user (`www-data` in this example) must be able to write to that directory so SQLite can create/update the database and journal files. Keep `DATA_DIR` outside the web root (`public/`), including when using the Alias above. If you deploy under a different account or distribution, use that web-server user instead.
 
 Open the configured site and choose **Import amiibo catalog** in the menu (one-time, takes a minute). That pulls every amiibo plus the games that support each one, so compatibility views work right away.
 
