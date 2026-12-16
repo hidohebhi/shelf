@@ -4,7 +4,7 @@ services:
     container_name: shelf
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "8000:80"
     environment:
       DATA_DIR: /data
       AMIIBO_API_URL: https://amiiboapi.org/api
