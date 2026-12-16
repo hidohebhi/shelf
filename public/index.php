@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/db.php';
 require_once dirname(__DIR__) . '/app/importer.php';
+require_once dirname(__DIR__) . '/app/paths.php';
 
 const PAGE_SIZE = 60;
 const CONDITIONS = ['sealed', 'boxed', 'loose'];
@@ -116,9 +117,13 @@ function integer_route_id(string $value): int
     return ctype_digit($value) && (int)$value > 0 ? (int)$value : 0;
 }
 
-$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$path = app_request_path($_SERVER['REQUEST_URI'] ?? '/');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $db = database();
+
+if ($path === null) {
+    not_found('Page not found');
+}
 
 if ($path === '/' && $method === 'GET') {
     $q = trim((string)($_GET['q'] ?? ''));
@@ -218,7 +223,7 @@ if ($path === '/items' && $method === 'POST') {
         trim((string)($_POST['platform'] ?? '')) ?: null,
         trim((string)($_POST['series'] ?? '')) ?: null,
     ]);
-    redirect('/items/' . $db->lastInsertId());
+    redirect(app_url('/items/' . $db->lastInsertId()));
 }
 
 if (preg_match('#^/items/([0-9]+)$#', $path, $match) && $method === 'GET') {
@@ -270,7 +275,7 @@ if (preg_match('#^/items/([0-9]+)/copies$#', $path, $match) && $method === 'POST
         form_date((string)($_POST['purchase_date'] ?? '')),
         trim((string)($_POST['notes'] ?? '')) ?: null,
     ]);
-    redirect('/items/' . $itemId);
+    redirect(app_url('/items/' . $itemId));
 }
 
 if (preg_match('#^/copies/([0-9]+)/estimate$#', $path, $match) && $method === 'POST') {
@@ -281,7 +286,7 @@ if (preg_match('#^/copies/([0-9]+)/estimate$#', $path, $match) && $method === 'P
     $estimate = isset($_POST['clear']) ? null : estimated_price((string)($_POST['estimate'] ?? ''));
     $update = $db->prepare('UPDATE copies SET estimated_price = ? WHERE id = ?');
     $update->execute([$estimate, $copy['id']]);
-    redirect('/items/' . $copy['item_id']);
+    redirect(app_url('/items/' . $copy['item_id']));
 }
 
 if (preg_match('#^/copies/([0-9]+)/own$#', $path, $match) && $method === 'POST') {
@@ -291,14 +296,14 @@ if (preg_match('#^/copies/([0-9]+)/own$#', $path, $match) && $method === 'POST')
          estimated_price = NULL WHERE id = ?"
     );
     $update->execute([$copy['id']]);
-    redirect('/items/' . $copy['item_id']);
+    redirect(app_url('/items/' . $copy['item_id']));
 }
 
 if (preg_match('#^/copies/([0-9]+)/delete$#', $path, $match) && $method === 'POST') {
     $copy = copy_by_id($db, integer_route_id($match[1]));
     $delete = $db->prepare('DELETE FROM copies WHERE id = ?');
     $delete->execute([$copy['id']]);
-    redirect('/items/' . $copy['item_id']);
+    redirect(app_url('/items/' . $copy['item_id']));
 }
 
 if (preg_match('#^/items/([0-9]+)/delete$#', $path, $match) && $method === 'POST') {
@@ -308,7 +313,7 @@ if (preg_match('#^/items/([0-9]+)/delete$#', $path, $match) && $method === 'POST
     }
     $delete = $db->prepare('DELETE FROM items WHERE id = ?');
     $delete->execute([$item['id']]);
-    redirect('/');
+    redirect(app_url('/'));
 }
 
 if ($path === '/import/amiibo' && $method === 'POST') {
@@ -318,7 +323,7 @@ if ($path === '/import/amiibo' && $method === 'POST') {
     } catch (Throwable $error) {
         $message = 'Import failed: ' . $error->getMessage();
     }
-    redirect('/?' . http_build_query(['msg' => $message]));
+    redirect(app_url('/') . '?' . http_build_query(['msg' => $message]));
 }
 
 if ($path === '/export.csv' && $method === 'GET') {

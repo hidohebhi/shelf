@@ -7,7 +7,7 @@
   <div><b><?= e($stats['catalog']) ?></b> in catalog</div>
 </section>
 
-<form id="filters" class="filters" method="get" action="/">
+<form id="filters" class="filters" method="get" action="<?= e(app_url('/')) ?>">
   <input type="search" name="q" value="<?= e($q) ?>" placeholder="Search by name or series" aria-label="Search">
   <select name="kind" aria-label="Type">
     <option value="">Amiibo and games</option>
@@ -28,12 +28,13 @@
 <script>
   const form = document.getElementById('filters');
   const box = document.getElementById('results');
+  const homeUrl = <?= json_encode(app_url('/'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
   let timer;
   async function refresh() {
     const params = new URLSearchParams(new FormData(form));
-    const res = await fetch('/?' + params + '&partial=1');
+    const res = await fetch(homeUrl + '?' + params + '&partial=1');
     box.innerHTML = await res.text();
-    history.replaceState(null, '', '/?' + params);
+    history.replaceState(null, '', homeUrl + '?' + params);
   }
   form.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 250); });
 </script>

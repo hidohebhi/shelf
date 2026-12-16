@@ -6,7 +6,7 @@ $details = array_filter([
     $item['series'],
 ], static fn($value): bool => $value !== null && $value !== '');
 ?>
-<a class="back" href="/">Back to collection</a>
+<a class="back" href="<?= e(app_url('/')) ?>">Back to collection</a>
 
 <section class="detail">
   <div class="thumb big <?= e($item['kind']) ?>">
@@ -16,7 +16,7 @@ $details = array_filter([
     <h1><?= e($item['name']) ?></h1>
     <p class="meta"><?= e(implode(', ', $details)) ?></p>
     <?php if ($item['external_id'] === null): ?>
-      <form method="post" action="/items/<?= e($item['id']) ?>/delete" class="inline"
+      <form method="post" action="<?= e(app_url('/items/' . $item['id'] . '/delete')) ?>" class="inline"
             onsubmit="return confirm('Delete this item and all its copies?')">
         <button class="link danger" type="submit">Delete item</button>
       </form>
@@ -40,14 +40,14 @@ $details = array_filter([
         <span><?= e($copyDetails ? implode(', ', $copyDetails) : 'No details') ?></span>
         <span class="actions">
           <?php if ($copy['status'] === 'wishlist'): ?>
-            <form method="post" action="/copies/<?= e($copy['id']) ?>/own" class="inline"><button class="link" type="submit">Mark as owned</button></form>
+            <form method="post" action="<?= e(app_url('/copies/' . $copy['id'] . '/own')) ?>" class="inline"><button class="link" type="submit">Mark as owned</button></form>
           <?php endif; ?>
-          <form method="post" action="/copies/<?= e($copy['id']) ?>/delete" class="inline"><button class="link danger" type="submit">Remove</button></form>
+          <form method="post" action="<?= e(app_url('/copies/' . $copy['id'] . '/delete')) ?>" class="inline"><button class="link danger" type="submit">Remove</button></form>
         </span>
         <?php if ($copy['status'] === 'wishlist'): ?>
           <div class="estimate-control">
             <a href="<?= e($ebaySearchUrl) ?>" target="_blank" rel="noopener noreferrer">Search eBay</a>
-            <form method="post" action="/copies/<?= e($copy['id']) ?>/estimate" class="estimate-form">
+            <form method="post" action="<?= e(app_url('/copies/' . $copy['id'] . '/estimate')) ?>" class="estimate-form">
               <label>Estimated price
                 <input name="estimate" type="number" min="0" step="0.01" inputmode="decimal"
                        value="<?= $copy['estimated_price'] !== null ? e(number_format((float)$copy['estimated_price'], 2, '.', '')) : '' ?>">
@@ -64,7 +64,7 @@ $details = array_filter([
   <p class="empty">You haven't added a copy or wishlist entry for this yet.</p>
 <?php endif; ?>
 
-<form method="post" action="/items/<?= e($item['id']) ?>/copies" class="copy-form">
+<form method="post" action="<?= e(app_url('/items/' . $item['id'] . '/copies')) ?>" class="copy-form">
   <h3>Add a copy</h3>
   <label>Status
     <select name="status"><option value="owned">Owned</option><option value="wishlist">Wishlist</option></select>
@@ -86,7 +86,7 @@ $details = array_filter([
     <ul class="links">
       <?php foreach ($links as $link): ?>
         <li>
-          <a href="/items/<?= e($link['id']) ?>"><?= e($link['name']) ?></a>
+          <a href="<?= e(app_url('/items/' . $link['id'])) ?>"><?= e($link['name']) ?></a>
           <span class="meta"><?= e($link['platform'] ?: ($link['series'] ?? '')) ?></span>
           <?php if ($link['owned']): ?><span class="tag own">Owned</span><?php endif; ?>
           <?php if ($link['usage']): ?><div class="usage"><?= e($link['usage']) ?></div><?php endif; ?>

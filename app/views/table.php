@@ -11,7 +11,7 @@
   <ul class="grid">
     <?php foreach ($items as $item): $count = $counts[$item['id']] ?? []; ?>
       <li class="card <?= e($item['kind']) ?>">
-        <a href="/items/<?= e($item['id']) ?>">
+        <a href="<?= e(app_url('/items/' . $item['id'])) ?>">
           <div class="thumb">
             <?php if ($image = safe_image_url($item['image_url'])): ?><img loading="lazy" src="<?= e($image) ?>" alt=""><?php endif; ?>
           </div>
@@ -28,9 +28,9 @@
   </ul>
   <?php if ($pages > 1): ?>
     <nav class="pager">
-      <?php if ($page > 1): ?><a href="/?<?= e($qs) ?>&amp;page=<?= e($page - 1) ?>">Previous</a><?php endif; ?>
+      <?php if ($page > 1): ?><a href="<?= e(app_url('/')) ?>?<?= e($qs) ?>&amp;page=<?= e($page - 1) ?>">Previous</a><?php endif; ?>
       <span>Page <?= e($page) ?> of <?= e($pages) ?></span>
-      <?php if ($page < $pages): ?><a href="/?<?= e($qs) ?>&amp;page=<?= e($page + 1) ?>">Next</a><?php endif; ?>
+      <?php if ($page < $pages): ?><a href="<?= e(app_url('/')) ?>?<?= e($qs) ?>&amp;page=<?= e($page + 1) ?>">Next</a><?php endif; ?>
     </nav>
   <?php endif; ?>
 <?php endif; ?>

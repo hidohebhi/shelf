@@ -122,6 +122,7 @@ try {
         $environment = [];
     }
     $environment['DATA_DIR'] = $dataDir;
+    $environment['APP_BASE_PATH'] = '';
     $command = [PHP_BINARY];
     if (php_ini_loaded_file() === false) {
         $command = array_merge($command, [
@@ -167,6 +168,14 @@ try {
 
         [$status, $home] = request_app('GET', '/');
         check($status === 200 && str_contains($home, 'Mario') && str_contains($home, 'Link'), 'Collection page did not render catalog');
+        check(
+            str_contains($home, 'href="/static/style.css"')
+                && str_contains($home, 'action="/import/amiibo"'),
+            'Root deployment template URLs changed'
+        );
+        check(str_contains($home, 'const homeUrl = "/";'), 'Root home URL was not generated');
+        check(str_contains($home, "fetch(homeUrl + '?' + params"), 'Root fetch URL was not generated');
+        check(str_contains($home, "history.replaceState(null, '', homeUrl + '?' + params"), 'Root history URL was not generated');
         [$status, $search] = request_app('GET', '/?q=zelda');
         check($status === 200 && str_contains($search, 'Link') && !str_contains($search, '>Mario<'), 'Search filter failed');
 
@@ -211,6 +220,94 @@ try {
         check($status === 200 && str_contains($manualDetail, 'Metroid &amp; Samus'), 'Manual item was not escaped and displayed');
         [$status] = request_app('POST', $manualLocation . '/delete');
         check($status === 303, 'Manual item deletion failed');
+    } finally {
+        proc_terminate($process);
+        proc_close($process);
+    }
+
+    $serverPort = random_int(18000, 28000);
+    $baseUrl = 'http://127.0.0.1:' . $serverPort;
+    $environment['APP_BASE_PATH'] = '/shelf';
+    $command = [PHP_BINARY];
+    if (php_ini_loaded_file() === false) {
+        $command = array_merge($command, [
+            '-d',
+            'extension_dir=' . ini_get('extension_dir'),
+            '-d',
+            'extension=pdo_sqlite',
+        ]);
+    }
+    $command = array_merge($command, [
+        '-S',
+        '127.0.0.1:' . $serverPort,
+        '-t',
+        dirname(__DIR__) . '/public',
+        dirname(__DIR__) . '/public/router.php',
+    ]);
+    $process = proc_open($command, [
+        0 => ['pipe', 'r'],
+        1 => ['file', $logPath, 'a'],
+        2 => ['file', $logPath, 'a'],
+    ], $pipes, dirname(__DIR__), $environment);
+    check(is_resource($process), 'Could not start subdirectory test server');
+    fclose($pipes[0]);
+    try {
+        $ready = false;
+        for ($attempt = 0; $attempt < 30; $attempt++) {
+            [$status] = request_app('GET', '/shelf/');
+            if ($status === 200) {
+                $ready = true;
+                break;
+            }
+            usleep(100000);
+        }
+        check($ready, 'Subdirectory PHP test server did not start');
+
+        [$status, $stylesheet] = request_app('GET', '/shelf/static/style.css');
+        check(
+            $status === 200
+                && str_contains($stylesheet, '--bg: #f2f4f3;')
+                && str_contains($stylesheet, 'body { margin: 0;'),
+            'Subdirectory stylesheet was not served'
+        );
+        [$status, $home] = request_app('GET', '/shelf/');
+        check(
+            $status === 200
+                && str_contains($home, 'Mario')
+                && str_contains($home, 'href="/shelf/static/style.css"')
+                && str_contains($home, 'href="/shelf/items/new"')
+                && str_contains($home, 'action="/shelf/import/amiibo"')
+                && str_contains($home, 'const homeUrl = "/shelf/";')
+                && str_contains($home, "fetch(homeUrl + '?' + params")
+                && str_contains($home, "history.replaceState(null, '', homeUrl + '?' + params"),
+            'Subdirectory collection page URLs are incorrect'
+        );
+        [$status, $newItem] = request_app('GET', '/shelf/items/new');
+        check($status === 200 && str_contains($newItem, 'action="/shelf/items"'), 'Subdirectory add-item form URL is incorrect');
+        [$status] = request_app('GET', '/static/style.css');
+        check($status === 404, 'Unprefixed asset was accepted for a subdirectory deployment');
+        [$status] = request_app('GET', '/shelfish/items/new');
+        check($status === 404, 'A non-matching base-path prefix was accepted');
+
+        [$status, , $subdirectoryLocation] = request_app('POST', '/shelf/items', [
+            'kind' => 'game',
+            'name' => 'Subdirectory game',
+        ]);
+        check(
+            $status === 303 && preg_match('#^/shelf/items/[0-9]+$#', $subdirectoryLocation),
+            'Subdirectory item creation redirect omitted its base path'
+        );
+        [$status, $detail] = request_app('GET', $subdirectoryLocation);
+        check(
+            $status === 200
+                && str_contains($detail, 'Subdirectory game')
+                && str_contains($detail, 'action="' . $subdirectoryLocation . '/copies"'),
+            'Subdirectory item detail page or form URL is incorrect'
+        );
+        [$status, , $copyLocation] = request_app('POST', $subdirectoryLocation . '/copies', [
+            'status' => 'owned',
+        ]);
+        check($status === 303 && $copyLocation === $subdirectoryLocation, 'Subdirectory copy redirect omitted its base path');
     } finally {
         proc_terminate($process);
         proc_close($process);
