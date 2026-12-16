@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Shelf{% endblock %}</title>
+  <title><?= isset($title) ? e($title) : 'Shelf' ?></title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -18,6 +18,6 @@
       </form>
     </nav>
   </header>
-  <main>{% block content %}{% endblock %}</main>
+  <main><?= $content ?></main>
 </body>
 </html>

@@ -1,0 +1,222 @@
+<?php
+declare(strict_types=1);
+
+$dataDir = __DIR__ . '/runtime-data';
+putenv('DATA_DIR=' . $dataDir);
+putenv('AMIIBO_API_URL=https://example.invalid/api');
+$db = null;
+if (!extension_loaded('pdo_sqlite')) {
+    throw new RuntimeException('PDO SQLite is required to run tests');
+}
+
+function check(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function remove_tree(string $path): void
+{
+    if (!is_dir($path)) {
+        return;
+    }
+    foreach (new FilesystemIterator($path) as $entry) {
+        if ($entry->isDir()) {
+            remove_tree($entry->getPathname());
+        } else {
+            unlink($entry->getPathname());
+        }
+    }
+    rmdir($path);
+}
+
+function request_app(string $method, string $path, array $data = []): array
+{
+    global $baseUrl;
+    $headers = ['Content-Type: application/x-www-form-urlencoded'];
+    $options = [
+        'http' => [
+            'method' => $method,
+            'header' => implode("\r\n", $headers),
+            'content' => http_build_query($data),
+            'ignore_errors' => true,
+            'follow_location' => 0,
+            'timeout' => 2,
+        ],
+    ];
+    $response = @file_get_contents($baseUrl . $path, false, stream_context_create($options));
+    $responseHeaders = $http_response_header ?? [];
+    preg_match('/\s(\d{3})\s/', $responseHeaders[0] ?? '', $statusMatch);
+    $location = '';
+    foreach ($responseHeaders as $header) {
+        if (stripos($header, 'Location:') === 0) {
+            $location = trim(substr($header, strlen('Location:')));
+        }
+    }
+    return [(int)($statusMatch[1] ?? 0), $response === false ? '' : $response, $location];
+}
+
+remove_tree($dataDir);
+mkdir($dataDir, 0775, true);
+
+try {
+    $legacy = new PDO('sqlite:' . $dataDir . '/collection.db');
+    $legacy->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $legacy->exec(
+        'CREATE TABLE items (
+            id INTEGER NOT NULL PRIMARY KEY, kind VARCHAR(10) NOT NULL, name VARCHAR(255) NOT NULL,
+            platform VARCHAR(50), series VARCHAR(255), image_url VARCHAR(500), external_id VARCHAR(255) UNIQUE
+        )'
+    );
+    $legacy->exec(
+        'CREATE TABLE copies (
+            id INTEGER NOT NULL PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+            status VARCHAR(10) NOT NULL, condition VARCHAR(10), price FLOAT, purchase_date DATE, notes TEXT
+        )'
+    );
+    $legacy->exec("INSERT INTO items (id, kind, name) VALUES (42, 'game', 'Saved game')");
+    $legacy->exec("INSERT INTO copies (id, item_id, status, notes) VALUES (7, 42, 'owned', 'Keep this')");
+    require_once dirname(__DIR__) . '/app/db.php';
+    migrate_schema($legacy);
+    migrate_schema($legacy);
+    $preserved = $legacy->query('SELECT item_id, status, notes, estimated_price FROM copies WHERE id = 7')->fetch(PDO::FETCH_ASSOC);
+    check($preserved === ['item_id' => 42, 'status' => 'owned', 'notes' => 'Keep this', 'estimated_price' => null], 'Legacy migration lost data');
+    $legacy = null;
+
+    require_once dirname(__DIR__) . '/app/importer.php';
+    $db = database();
+    $records = [
+        [
+            'head' => '00000000',
+            'tail' => '00000002',
+            'name' => 'Mario',
+            'amiiboSeries' => 'Super Mario',
+            'image' => 'https://example.invalid/mario.png',
+            'gamesSwitch' => [[
+                'gameName' => 'Super Mario Odyssey',
+                'amiiboUsage' => [['Usage' => 'Unlocks a costume']],
+            ]],
+            'games3DS' => [],
+            'gamesWiiU' => [],
+        ],
+        [
+            'head' => '01000000',
+            'tail' => '00000e00',
+            'name' => 'Link',
+            'amiiboSeries' => 'Legend Of Zelda',
+            'image' => 'https://example.invalid/link.png',
+            'gamesSwitch' => [['gameName' => 'Super Mario Odyssey', 'amiiboUsage' => []]],
+            'games3DS' => [],
+            'gamesWiiU' => [],
+        ],
+    ];
+    check(import_amiibo($db, $records) === ['amiibo' => 2, 'games' => 1, 'links' => 2], 'Catalog import counts are incorrect');
+    check(import_amiibo($db, $records) === ['amiibo' => 0, 'games' => 0, 'links' => 0], 'Catalog import is not idempotent');
+
+    $serverPort = random_int(18000, 28000);
+    $baseUrl = 'http://127.0.0.1:' . $serverPort;
+    $logPath = $dataDir . '/server.log';
+    $environment = getenv();
+    if (!is_array($environment)) {
+        $environment = [];
+    }
+    $environment['DATA_DIR'] = $dataDir;
+    $command = [PHP_BINARY];
+    if (php_ini_loaded_file() === false) {
+        $command = array_merge($command, [
+            '-d',
+            'extension_dir=' . ini_get('extension_dir'),
+            '-d',
+            'extension=pdo_sqlite',
+        ]);
+    }
+    $command = array_merge($command, [
+        '-S',
+        '127.0.0.1:' . $serverPort,
+        '-t',
+        dirname(__DIR__) . '/public',
+        dirname(__DIR__) . '/public/router.php',
+    ]);
+    $process = proc_open($command, [
+        0 => ['pipe', 'r'],
+        1 => ['file', $logPath, 'a'],
+        2 => ['file', $logPath, 'a'],
+    ], $pipes, dirname(__DIR__), $environment);
+    check(is_resource($process), 'Could not start PHP test server');
+    fclose($pipes[0]);
+    try {
+        $ready = false;
+        for ($attempt = 0; $attempt < 30; $attempt++) {
+            [$status] = request_app('GET', '/');
+            if ($status === 200) {
+                $ready = true;
+                break;
+            }
+            usleep(100000);
+        }
+        check($ready, 'PHP test server did not start');
+
+        [$status, $stylesheet] = request_app('GET', '/static/style.css');
+        check(
+            $status === 200
+                && str_contains($stylesheet, '--bg: #f2f4f3;')
+                && str_contains($stylesheet, 'body { margin: 0;'),
+            'Stylesheet was not served with the expected CSS'
+        );
+
+        [$status, $home] = request_app('GET', '/');
+        check($status === 200 && str_contains($home, 'Mario') && str_contains($home, 'Link'), 'Collection page did not render catalog');
+        [$status, $search] = request_app('GET', '/?q=zelda');
+        check($status === 200 && str_contains($search, 'Link') && !str_contains($search, '>Mario<'), 'Search filter failed');
+
+        $mario = $db->query("SELECT id FROM items WHERE name = 'Mario'")->fetchColumn();
+        [$status, , $location] = request_app('POST', '/items/' . $mario . '/copies', [
+            'status' => 'wishlist',
+            'estimated_price' => '9.50',
+        ]);
+        check($status === 303 && $location === '/items/' . $mario, 'Adding a wishlist copy failed');
+        [$status, $detail] = request_app('GET', '/items/' . $mario);
+        check($status === 200 && str_contains($detail, 'value="9.50"') && str_contains($detail, 'Search eBay'), 'Wishlist detail failed');
+
+        $copyId = (int)$db->query("SELECT id FROM copies WHERE item_id = {$mario} AND status = 'wishlist' ORDER BY id DESC LIMIT 1")->fetchColumn();
+        [$status] = request_app('POST', '/copies/' . $copyId . '/estimate', ['estimate' => '-1']);
+        check($status === 400, 'Negative estimate was accepted');
+        [$status] = request_app('POST', '/copies/' . $copyId . '/estimate', ['estimate' => '12.25']);
+        check($status === 303, 'Updating a wishlist estimate failed');
+        [$status, $detail] = request_app('GET', '/items/' . $mario);
+        check(str_contains($detail, 'value="12.25"'), 'Updated estimate was not shown');
+        [$status] = request_app('POST', '/copies/' . $copyId . '/estimate', ['clear' => 'true']);
+        [$status, $detail] = request_app('GET', '/items/' . $mario);
+        check((bool)preg_match('/name="estimate"[^>]*value=""/', $detail), 'Clearing the wishlist estimate failed');
+        request_app('POST', '/copies/' . $copyId . '/estimate', ['estimate' => '12.25']);
+        [$status, $csv] = request_app('GET', '/export.csv');
+        check($status === 200 && str_contains($csv, 'estimated_price') && str_contains($csv, 'Mario'), 'CSV export failed');
+        [$status] = request_app('POST', '/copies/' . $copyId . '/own');
+        check($status === 303, 'Wishlist-to-owned flow failed');
+        check($db->query("SELECT estimated_price FROM copies WHERE id = {$copyId}")->fetchColumn() === null, 'Owned conversion did not clear the estimate');
+        $game = $db->query("SELECT id FROM items WHERE name = 'Super Mario Odyssey'")->fetchColumn();
+        [$status, $gameDetail] = request_app('GET', '/items/' . $game);
+        check($status === 200 && str_contains($gameDetail, 'You own 1 of 2.'), 'Compatibility page did not reflect owned amiibo');
+        [$status] = request_app('POST', '/items/' . $mario . '/delete');
+        check($status === 400, 'Imported catalog item could be deleted');
+
+        [$status, , $manualLocation] = request_app('POST', '/items', [
+            'kind' => 'game',
+            'name' => 'Metroid & Samus',
+            'platform' => 'Switch',
+        ]);
+        check($status === 303 && preg_match('#^/items/[0-9]+$#', $manualLocation), 'Manual item creation failed');
+        [$status, $manualDetail] = request_app('GET', $manualLocation);
+        check($status === 200 && str_contains($manualDetail, 'Metroid &amp; Samus'), 'Manual item was not escaped and displayed');
+        [$status] = request_app('POST', $manualLocation . '/delete');
+        check($status === 303, 'Manual item deletion failed');
+    } finally {
+        proc_terminate($process);
+        proc_close($process);
+    }
+    echo "All PHP Shelf tests passed.\n";
+} finally {
+    $db = null;
+    remove_tree($dataDir);
+}
