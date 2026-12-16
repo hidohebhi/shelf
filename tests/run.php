@@ -157,6 +157,14 @@ try {
         }
         check($ready, 'PHP test server did not start');
 
+        [$status, $stylesheet] = request_app('GET', '/static/style.css');
+        check(
+            $status === 200
+                && str_contains($stylesheet, '--bg: #f2f4f3;')
+                && str_contains($stylesheet, 'body { margin: 0;'),
+            'Stylesheet was not served with the expected CSS'
+        );
+
         [$status, $home] = request_app('GET', '/');
         check($status === 200 && str_contains($home, 'Mario') && str_contains($home, 'Link'), 'Collection page did not render catalog');
         [$status, $search] = request_app('GET', '/?q=zelda');
