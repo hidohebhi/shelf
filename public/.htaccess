@@ -1,5 +1,8 @@
 RewriteEngine On
 # These per-directory rules work with both a DocumentRoot and an Alias mount.
+# Stop rewriting once the front controller is reached, even if Alias makes the
+# REQUEST_FILENAME existence check unreliable.
+RewriteRule ^index\.php$ - [END]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.php [QSA,L]
