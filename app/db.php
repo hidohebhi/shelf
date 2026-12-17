@@ -70,6 +70,13 @@ function migrate_schema(PDO $db): void
         );
         $db->exec('CREATE INDEX IF NOT EXISTS ix_compat_amiibo_id ON compat (amiibo_id)');
         $db->exec('CREATE INDEX IF NOT EXISTS ix_compat_game_id ON compat (game_id)');
+        $db->exec(
+            'CREATE TABLE IF NOT EXISTS admin_account (
+                id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+                username VARCHAR(32) NOT NULL UNIQUE CHECK (username = \'admin\'),
+                password_hash TEXT NOT NULL
+            )'
+        );
         $db->commit();
     } catch (Throwable $error) {
         if ($db->inTransaction()) {

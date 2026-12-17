@@ -13,6 +13,10 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); }
+.auth { max-width: 32rem; margin: 8vh auto; padding: 1.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; }
+.auth form { display: grid; gap: 1rem; }
+.auth label { display: grid; gap: .35rem; }
+.auth input { width: 100%; }
 a { color: var(--accent); }
 main { max-width: 68rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
 h1 { margin: 0 0 .25rem; font-size: 1.6rem; }

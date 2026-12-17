@@ -4,6 +4,9 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/db.php';
 require_once dirname(__DIR__) . '/app/importer.php';
 require_once dirname(__DIR__) . '/app/paths.php';
+require_once dirname(__DIR__) . '/app/auth.php';
+
+start_app_session();
 
 const PAGE_SIZE = 60;
 const CONDITIONS = ['sealed', 'boxed', 'loose'];
@@ -123,6 +126,132 @@ $db = database();
 
 if ($path === null) {
     not_found('Page not found');
+}
+
+if ($method === 'POST' && !csrf_is_valid()) {
+    http_response_code(403);
+    render('error', ['message' => 'Invalid CSRF token. Reload the page and try again.'], false);
+    exit;
+}
+
+if ($path === '/setup') {
+    if (admin_account_exists($db)) {
+        redirect(app_url(is_authenticated() ? '/' : '/login'));
+    }
+    if ($method === 'GET') {
+        header('Cache-Control: no-store');
+        render('setup', ['csrf' => csrf_field()], false);
+        exit;
+    }
+    if ($method === 'POST') {
+        $password = (string)($_POST['password'] ?? '');
+        $confirm = (string)($_POST['confirm_password'] ?? '');
+        $message = password_policy_error($password);
+        if ($message === null && !hash_equals($password, $confirm)) {
+            $message = 'Passwords do not match.';
+        }
+        if ($message !== null) {
+            http_response_code(400);
+            render('setup', ['csrf' => csrf_field(), 'error' => $message], false);
+            exit;
+        }
+
+        $db->exec('BEGIN IMMEDIATE');
+        try {
+            if (admin_account_exists($db)) {
+                $db->exec('ROLLBACK');
+                redirect(app_url('/login'));
+            }
+            $insert = $db->prepare('INSERT INTO admin_account (id, username, password_hash) VALUES (1, ?, ?)');
+            $insert->execute(['admin', password_hash($password, PASSWORD_DEFAULT)]);
+            $db->exec('COMMIT');
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+        regenerate_authenticated_session();
+        redirect(app_url('/'));
+    }
+}
+
+if ($path === '/login') {
+    if (!admin_account_exists($db)) {
+        redirect(app_url('/setup'));
+    }
+    if (is_authenticated()) {
+        redirect(app_url('/'));
+    }
+    if ($method === 'GET') {
+        header('Cache-Control: no-store');
+        render('login', ['csrf' => csrf_field()], false);
+        exit;
+    }
+    if ($method === 'POST') {
+        $password = (string)($_POST['password'] ?? '');
+        $statement = $db->prepare('SELECT password_hash FROM admin_account WHERE id = 1 AND username = ?');
+        $statement->execute(['admin']);
+        $hash = $statement->fetchColumn();
+        if (is_string($hash) && password_verify($password, $hash)) {
+            regenerate_authenticated_session();
+            redirect(app_url('/'));
+        }
+        http_response_code(401);
+        render('login', ['csrf' => csrf_field(), 'error' => 'Invalid username or password.'], false);
+        exit;
+    }
+}
+
+if ($path === '/logout' && $method === 'POST') {
+    require_authentication();
+    unset($_SESSION['authenticated']);
+    session_regenerate_id(true);
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    redirect(app_url('/login'));
+}
+
+if ($path === '/password') {
+    require_authentication();
+    if ($method === 'GET') {
+        header('Cache-Control: no-store');
+        render('password', ['csrf' => csrf_field()], false);
+        exit;
+    }
+    if ($method === 'POST') {
+        $current = (string)($_POST['current_password'] ?? '');
+        $password = (string)($_POST['password'] ?? '');
+        $confirm = (string)($_POST['confirm_password'] ?? '');
+        $statement = $db->prepare('SELECT password_hash FROM admin_account WHERE id = 1');
+        $statement->execute();
+        $hash = $statement->fetchColumn();
+        if (!is_string($hash) || !password_verify($current, $hash)) {
+            http_response_code(400);
+            render('password', ['csrf' => csrf_field(), 'error' => 'Current password is incorrect.'], false);
+            exit;
+        }
+        $message = password_policy_error($password);
+        if ($message !== null) {
+            http_response_code(400);
+            render('password', ['csrf' => csrf_field(), 'error' => $message], false);
+            exit;
+        }
+        if (!hash_equals($password, $confirm)) {
+            http_response_code(400);
+            render('password', ['csrf' => csrf_field(), 'error' => 'Passwords do not match.'], false);
+            exit;
+        }
+        $update = $db->prepare('UPDATE admin_account SET password_hash = ? WHERE id = 1');
+        $update->execute([password_hash($password, PASSWORD_DEFAULT)]);
+        redirect(app_url('/password?changed=1'));
+    }
+}
+
+if (!in_array($path, ['/setup', '/login'], true)) {
+    if (!admin_account_exists($db)) {
+        redirect(app_url('/setup'));
+    }
+    require_authentication();
 }
 
 if ($path === '/' && $method === 'GET') {
