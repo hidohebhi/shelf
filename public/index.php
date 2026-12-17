@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/app/db.php';
 require_once dirname(__DIR__) . '/app/importer.php';
 require_once dirname(__DIR__) . '/app/paths.php';
 require_once dirname(__DIR__) . '/app/auth.php';
+require_once dirname(__DIR__) . '/app/thegamesdb.php';
 
 start_app_session();
 
@@ -375,6 +376,14 @@ if (preg_match('#^/items/([0-9]+)$#', $path, $match) && $method === 'GET') {
     $links = $linksQuery->fetchAll();
     usort($links, static fn(array $a, array $b): int => (int)$b['owned'] <=> (int)$a['owned']);
     $ownedLinks = count(array_filter($links, static fn(array $link): bool => (bool)$link['owned']));
+    $artworkMessages = [
+        'saved' => 'Cover found and saved.',
+        'existing' => 'This game already has artwork; the existing image was left unchanged.',
+        'missing_key' => 'Artwork lookup is not configured. Set THEGAMESDB_API_KEY in the server environment and try again.',
+        'no_match' => 'No unambiguous exact game and platform match with a front cover was found.',
+        'provider_error' => 'TheGamesDB could not be reached or returned an invalid response. Try again later.',
+        'not_game' => 'Artwork lookup is only available for games.',
+    ];
     render('item', [
         'item' => $item,
         'copies' => $copies,
@@ -382,8 +391,15 @@ if (preg_match('#^/items/([0-9]+)$#', $path, $match) && $method === 'GET') {
         'conditions' => CONDITIONS,
         'ownedLinks' => $ownedLinks,
         'ebaySearchUrl' => ebay_search_url($item['name']),
+        'artworkMessage' => $artworkMessages[(string)($_GET['artwork'] ?? '')] ?? null,
     ]);
     exit;
+}
+
+if (preg_match('#^/items/([0-9]+)/lookup-artwork$#', $path, $match) && $method === 'POST') {
+    $item = item_by_id($db, integer_route_id($match[1]));
+    $result = lookup_and_cache_thegamesdb_artwork($db, $item);
+    redirect(app_url('/items/' . $item['id']) . '?' . http_build_query(['artwork' => $result]));
 }
 
 if (preg_match('#^/items/([0-9]+)/copies$#', $path, $match) && $method === 'POST') {

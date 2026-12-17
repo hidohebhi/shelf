@@ -8,6 +8,8 @@ $details = array_filter([
 ?>
 <a class="back" href="<?= e(app_url('/')) ?>">Back to collection</a>
 
+<?php if ($artworkMessage): ?><p class="notice"><?= e($artworkMessage) ?></p><?php endif; ?>
+
 <section class="detail">
   <div class="thumb big <?= e($item['kind']) ?>">
     <?php if ($image = safe_image_url($item['image_url'])): ?><img src="<?= e($image) ?>" alt=""><?php endif; ?>
@@ -15,6 +17,12 @@ $details = array_filter([
   <div>
     <h1><?= e($item['name']) ?></h1>
     <p class="meta"><?= e(implode(', ', $details)) ?></p>
+    <?php if ($item['kind'] === 'game' && trim((string)($item['image_url'] ?? '')) === ''): ?>
+      <form method="post" action="<?= e(app_url('/items/' . $item['id'] . '/lookup-artwork')) ?>">
+        <?= csrf_field() ?>
+        <button type="submit">Look up cover artwork</button>
+      </form>
+    <?php endif; ?>
     <?php if ($item['external_id'] === null): ?>
       <form method="post" action="<?= e(app_url('/items/' . $item['id'] . '/delete')) ?>" class="inline"
             onsubmit="return confirm('Delete this item and all its copies?')">

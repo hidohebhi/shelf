@@ -40,6 +40,7 @@ For a root-mounted site, create `/etc/apache2/sites-available/shelf.conf` (repla
     ServerName shelf.example
     DocumentRoot /var/www/shelf/public
     SetEnv DATA_DIR /var/lib/shelf
+    SetEnv THEGAMESDB_API_KEY "replace-with-your-TheGamesDB-key"
 
     <Directory /var/www/shelf/public>
         Options FollowSymLinks
@@ -81,6 +82,12 @@ To serve Shelf at `http://192.168.1.76/shelf/`, point an Apache `Alias` at the a
 ```
 
 The Alias makes `/var/www/shelf/public` the document root for requests under `/shelf/`; the included rewrite rules work from that aliased directory without a hard-coded `RewriteBase`. Keep `APP_BASE_PATH` exactly `/shelf` (no trailing slash). Leave it unset or empty for a root-mounted deployment. The `public/` directory is the only web-accessible part of the project.
+
+## Game cover artwork
+
+Shelf can look up artwork from [TheGamesDB](https://thegamesdb.net/) on demand. On a game's detail page without an image, choose **Look up cover artwork**. Shelf uses TheGamesDB's [v1.1 API](https://api.thegamesdb.net/spec.yaml) and saves a front-cover URL only when it finds one exact title/platform match. The URL is cached in the existing item record; imports and ordinary page views do not make artwork API calls.
+
+Create an API key with [TheGamesDB](https://thegamesdb.net/) and set it in the Apache virtual host configuration as shown above. Do not commit the key to your project, put it in a public file, or share it. If you deploy under `/shelf/`, set `THEGAMESDB_API_KEY` in the same `<Location /shelf>` block as `APP_BASE_PATH` and `DATA_DIR`. After changing Apache environment settings, run `sudo apachectl configtest` and reload or restart Apache (for example, `sudo systemctl reload apache2`) so PHP receives the new value.
 
 Shelf stores the database at `$DATA_DIR/collection.db`; set `DATA_DIR` in Apache to a persistent path such as `/var/lib/shelf`. The Apache user (`www-data` in this example) must be able to write to that directory so SQLite can create/update the database and journal files. Keep `DATA_DIR` outside the web root (`public/`), including when using the Alias above. If you deploy under a different account or distribution, use that web-server user instead.
 
