@@ -99,6 +99,7 @@ try {
     $legacy = null;
 
     require_once dirname(__DIR__) . '/app/importer.php';
+    require_once dirname(__DIR__) . '/app/thegamesdb.php';
     $db = database();
     $records = [
         [
@@ -128,6 +129,152 @@ try {
     check(import_amiibo($db, $records) === ['amiibo' => 2, 'games' => 1, 'links' => 2], 'Catalog import counts are incorrect');
     check(import_amiibo($db, $records) === ['amiibo' => 0, 'games' => 0, 'links' => 0], 'Catalog import is not idempotent');
 
+    $gameId = (int)$db->query("SELECT id FROM items WHERE name = 'Super Mario Odyssey'")->fetchColumn();
+    $gameItem = $db->query("SELECT * FROM items WHERE id = {$gameId}")->fetch(PDO::FETCH_ASSOC);
+    $gameItem['platform'] = 'Switch';
+    $apiResponse = [
+        'code' => 200,
+        'status' => 'Success',
+        'data' => ['games' => [
+            ['id' => 999, 'game_title' => 'Super Mario Odyssey Deluxe', 'platform' => 1],
+            ['id' => 123, 'game_title' => '  super mario odyssey ', 'platform' => 18],
+        ]],
+        'include' => [
+            'platform' => ['data' => ['18' => ['id' => 18, 'name' => ' switch ']]],
+            'boxart' => [
+                'base_url' => ['original' => 'https://cdn.thegamesdb.net/images/original/'],
+                'data' => ['123' => [
+                    ['side' => 'back', 'filename' => 'boxart/back/123-2.jpg'],
+                    ['side' => 'front', 'filename' => 'boxart/front/123-1.jpg'],
+                ]],
+            ],
+        ],
+    ];
+    $requestedUrl = '';
+    $mockRequest = static function (string $url) use (&$requestedUrl, $apiResponse): string {
+        $requestedUrl = $url;
+        parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+        check(
+            parse_url($url, PHP_URL_HOST) === 'api.thegamesdb.net'
+                && parse_url($url, PHP_URL_PATH) === '/v1.1/Games/ByGameName'
+                && ($query['name'] ?? '') === 'Super Mario Odyssey'
+                && ($query['include'] ?? '') === 'boxart,platform'
+                && ($query['apikey'] ?? '') === 'test-only-fake-key',
+            'TheGamesDB request did not use the expected endpoint and parameters'
+        );
+        return json_encode($apiResponse, JSON_THROW_ON_ERROR);
+    };
+    check(
+        thegamesdb_front_cover($apiResponse, $gameItem)
+            === 'https://cdn.thegamesdb.net/images/original/boxart/front/123-1.jpg',
+        'Exact case-insensitive title/platform match did not select the front cover URL'
+    );
+    $switchPlatformResponse = $apiResponse;
+    $switchPlatformResponse['include']['platform']['data']['18'] = [
+        'id' => 18,
+        'name' => 'Nintendo Switch',
+        'alias' => 'nintendo-switch',
+    ];
+    check(
+        thegamesdb_front_cover($switchPlatformResponse, $gameItem)
+            === 'https://cdn.thegamesdb.net/images/original/boxart/front/123-1.jpg',
+        'The imported Switch platform did not match TheGamesDB platform metadata'
+    );
+    $wrongPlatform = $gameItem;
+    $wrongPlatform['platform'] = 'Wii U';
+    check(thegamesdb_front_cover($apiResponse, $wrongPlatform) === null, 'A game on the wrong platform was matched');
+    $ambiguousResponse = $apiResponse;
+    $ambiguousResponse['data']['games'][] = ['id' => 124, 'game_title' => 'Super Mario Odyssey', 'platform' => 18];
+    check(thegamesdb_front_cover($ambiguousResponse, $gameItem) === null, 'Ambiguous exact matches were accepted');
+    $noFrontResponse = $apiResponse;
+    $noFrontResponse['include']['boxart']['data']['123'] = [
+        ['side' => 'back', 'filename' => 'boxart/back/123-2.jpg'],
+    ];
+    check(thegamesdb_front_cover($noFrontResponse, $gameItem) === null, 'Artwork without a front cover was accepted');
+    $unsafeImageResponse = $apiResponse;
+    $unsafeImageResponse['include']['boxart']['data']['123'][1]['filename'] = 'https://evil.example/cover.jpg';
+    check(thegamesdb_front_cover($unsafeImageResponse, $gameItem) === null, 'A non-CDN artwork URL was accepted');
+
+    $emptyGameItem = $gameItem;
+    $emptyGameItem['image_url'] = null;
+    $originalApiKey = getenv('THEGAMESDB_API_KEY');
+    putenv('THEGAMESDB_API_KEY=');
+    $unexpectedRequest = static function (): string {
+        throw new RuntimeException('Request must not be made without a key');
+    };
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $emptyGameItem, $unexpectedRequest) === 'missing_key',
+        'Missing API key did not produce the configuration result'
+    );
+    putenv('THEGAMESDB_API_KEY=test-only-fake-key');
+
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $emptyGameItem, $mockRequest) === 'saved',
+        'Mocked artwork lookup did not save a matching cover'
+    );
+    check(
+        str_contains($requestedUrl, 'apikey=test-only-fake-key')
+            && $db->query("SELECT image_url FROM items WHERE id = {$gameId}")->fetchColumn()
+                === 'https://cdn.thegamesdb.net/images/original/boxart/front/123-1.jpg',
+        'The matched cover URL was not cached in items.image_url'
+    );
+    $cachedGameItem = $db->query("SELECT * FROM items WHERE id = {$gameId}")->fetch(PDO::FETCH_ASSOC);
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $cachedGameItem, $unexpectedRequest) === 'existing'
+            && $db->query("SELECT image_url FROM items WHERE id = {$gameId}")->fetchColumn()
+                === 'https://cdn.thegamesdb.net/images/original/boxart/front/123-1.jpg',
+        'A cached image was overwritten or looked up again'
+    );
+    $errorRequest = static function (): string {
+        throw new RuntimeException('The API key must never be shown in errors');
+    };
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $emptyGameItem, $errorRequest) === 'provider_error',
+        'Network failure did not produce a safe provider error'
+    );
+    $invalidJsonRequest = static fn(): string => '{invalid json';
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $emptyGameItem, $invalidJsonRequest) === 'provider_error',
+        'Invalid JSON did not produce a safe provider error'
+    );
+    $providerErrorRequest = static fn(): string => '{"code":403,"status":"Error"}';
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $emptyGameItem, $providerErrorRequest) === 'provider_error',
+        'Provider API error was not handled safely'
+    );
+    $malformedResponseRequest = static fn(): string => '{"code":200,"status":"Success","data":[]}';
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $emptyGameItem, $malformedResponseRequest) === 'provider_error',
+        'Malformed provider response was not handled safely'
+    );
+    $noMatchRequest = static fn(): string => json_encode(
+        [
+            'code' => 200,
+            'status' => 'Success',
+            'data' => ['games' => []],
+            'include' => [
+                'platform' => ['data' => []],
+                'boxart' => ['base_url' => ['original' => 'https://cdn.thegamesdb.net/images/original/'], 'data' => []],
+            ],
+        ],
+        JSON_THROW_ON_ERROR
+    );
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, $emptyGameItem, $noMatchRequest) === 'no_match',
+        'No-match response was not handled safely'
+    );
+    check(
+        lookup_and_cache_thegamesdb_artwork($db, ['kind' => 'amiibo'], $unexpectedRequest) === 'not_game',
+        'Artwork lookup accepted a non-game item'
+    );
+    if ($originalApiKey === false) {
+        putenv('THEGAMESDB_API_KEY');
+    } else {
+        putenv('THEGAMESDB_API_KEY=' . $originalApiKey);
+    }
+    $db->exec("INSERT INTO items (kind, name, platform) VALUES ('game', 'Artwork lookup test game', 'Switch')");
+    $lookupGameId = (int)$db->lastInsertId();
+
     $serverPort = random_int(18000, 28000);
     $baseUrl = 'http://127.0.0.1:' . $serverPort;
     $csrfToken = null;
@@ -140,6 +287,7 @@ try {
     }
     $environment['DATA_DIR'] = $dataDir;
     $environment['APP_BASE_PATH'] = '';
+    $environment['THEGAMESDB_API_KEY'] = '';
     $command = [PHP_BINARY];
     if (php_ini_loaded_file() === false) {
         $command = array_merge($command, [
@@ -232,6 +380,9 @@ try {
         check($status === 303 && $location === '/login', 'Anonymous collection access was not redirected to login');
         [$status, , $location] = request_app('GET', '/items/new');
         check($status === 303 && $location === '/login', 'Anonymous item form access was not protected');
+        request_app('GET', '/login');
+        [$status, , $location] = request_app('POST', '/items/' . $gameId . '/lookup-artwork');
+        check($status === 303 && $location === '/login', 'Anonymous artwork lookup was not protected');
         [$status, , $location] = request_app('GET', '/export.csv');
         check($status === 303 && $location === '/login', 'Anonymous CSV export was not protected');
         [$status, $login] = request_app('GET', '/login');
@@ -309,6 +460,27 @@ try {
         $game = $db->query("SELECT id FROM items WHERE name = 'Super Mario Odyssey'")->fetchColumn();
         [$status, $gameDetail] = request_app('GET', '/items/' . $game);
         check($status === 200 && str_contains($gameDetail, 'You own 1 of 2.'), 'Compatibility page did not reflect owned amiibo');
+        [$status, $gameDetail] = request_app('GET', '/items/' . $lookupGameId);
+        check(
+            $status === 200
+                && str_contains($gameDetail, 'action="/items/' . $lookupGameId . '/lookup-artwork"')
+                && str_contains($gameDetail, 'Look up cover artwork'),
+            'Game without artwork did not render the on-demand lookup form'
+        );
+        [$status] = request_app('POST', '/items/' . $lookupGameId . '/lookup-artwork', ['csrf_token' => 'invalid']);
+        check($status === 403, 'Artwork lookup accepted an invalid CSRF token');
+        [$status, , $location] = request_app('POST', '/items/' . $lookupGameId . '/lookup-artwork');
+        check(
+            $status === 303 && str_contains($location, '/items/' . $lookupGameId . '?artwork=missing_key'),
+            'Missing API key did not produce a safe artwork lookup message'
+        );
+        [$status, $gameDetail] = request_app('GET', $location);
+        check(
+            $status === 200
+                && str_contains($gameDetail, 'Set THEGAMESDB_API_KEY')
+                && !str_contains($gameDetail, 'test-only-fake-key'),
+            'Missing-key notice was not rendered safely'
+        );
         [$status] = request_app('POST', '/items/' . $mario . '/delete');
         check($status === 400, 'Imported catalog item could be deleted');
 
@@ -452,6 +624,16 @@ try {
                 && str_contains($detail, 'Subdirectory game')
                 && str_contains($detail, 'action="' . $subdirectoryLocation . '/copies"'),
             'Subdirectory item detail page or form URL is incorrect'
+        );
+        [$status, $detail] = request_app('GET', '/shelf/items/' . $lookupGameId);
+        check(
+            $status === 200 && str_contains($detail, 'action="/shelf/items/' . $lookupGameId . '/lookup-artwork"'),
+            'Subdirectory artwork lookup form omitted its base path'
+        );
+        [$status, , $location] = request_app('POST', '/shelf/items/' . $lookupGameId . '/lookup-artwork');
+        check(
+            $status === 303 && str_contains($location, '/shelf/items/' . $lookupGameId . '?artwork=missing_key'),
+            'Subdirectory artwork lookup redirect omitted its base path'
         );
         [$status, , $copyLocation] = request_app('POST', $subdirectoryLocation . '/copies', [
             'status' => 'owned',
