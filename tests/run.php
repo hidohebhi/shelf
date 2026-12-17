@@ -33,8 +33,14 @@ function remove_tree(string $path): void
 
 function request_app(string $method, string $path, array $data = []): array
 {
-    global $baseUrl;
+    global $baseUrl, $csrfToken, $cookieHeader, $lastSetCookie;
+    if ($method === 'POST' && !array_key_exists('csrf_token', $data) && is_string($csrfToken)) {
+        $data['csrf_token'] = $csrfToken;
+    }
     $headers = ['Content-Type: application/x-www-form-urlencoded'];
+    if ($cookieHeader !== '') {
+        $headers[] = 'Cookie: ' . $cookieHeader;
+    }
     $options = [
         'http' => [
             'method' => $method,
@@ -53,8 +59,16 @@ function request_app(string $method, string $path, array $data = []): array
         if (stripos($header, 'Location:') === 0) {
             $location = trim(substr($header, strlen('Location:')));
         }
+        if (stripos($header, 'Set-Cookie: SHELFSESSID=') === 0) {
+            $lastSetCookie = trim(substr($header, strlen('Set-Cookie: ')));
+            $cookieHeader = explode(';', $lastSetCookie)[0];
+        }
     }
-    return [(int)($statusMatch[1] ?? 0), $response === false ? '' : $response, $location];
+    $body = $response === false ? '' : $response;
+    if (preg_match('/name="csrf_token" value="([^"]+)"/', $body, $csrfMatch)) {
+        $csrfToken = html_entity_decode($csrfMatch[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+    return [(int)($statusMatch[1] ?? 0), $body, $location];
 }
 
 remove_tree($dataDir);
@@ -116,6 +130,9 @@ try {
 
     $serverPort = random_int(18000, 28000);
     $baseUrl = 'http://127.0.0.1:' . $serverPort;
+    $csrfToken = null;
+    $cookieHeader = '';
+    $lastSetCookie = '';
     $logPath = $dataDir . '/server.log';
     $environment = getenv();
     if (!is_array($environment)) {
@@ -149,14 +166,22 @@ try {
     try {
         $ready = false;
         for ($attempt = 0; $attempt < 30; $attempt++) {
-            [$status] = request_app('GET', '/');
-            if ($status === 200) {
+            [$status, , $location] = request_app('GET', '/');
+            if ($status === 303 && $location === '/setup') {
                 $ready = true;
                 break;
             }
             usleep(100000);
         }
         check($ready, 'PHP test server did not start');
+        check(
+            stripos($lastSetCookie, 'Path=/;') !== false
+                && stripos($lastSetCookie, 'HttpOnly') !== false
+                && stripos($lastSetCookie, 'SameSite=Lax') !== false
+                && stripos($lastSetCookie, 'Secure') === false,
+            'HTTP session cookie flags are incorrect'
+        );
+        $anonymousSessionCookie = $cookieHeader;
 
         [$status, $stylesheet] = request_app('GET', '/static/style.css');
         check(
@@ -166,8 +191,85 @@ try {
             'Stylesheet was not served with the expected CSS'
         );
 
+        [$status, $setup] = request_app('GET', '/setup');
+        check(
+            $status === 200
+                && str_contains($setup, 'Setup is open')
+                && str_contains($setup, 'HTTP does not encrypt passwords')
+                && str_contains($setup, 'name="csrf_token"'),
+            'First-run setup page or security notice is missing'
+        );
+        [$status] = request_app('POST', '/setup', [
+            'csrf_token' => 'invalid',
+            'password' => 'correct horse battery staple',
+            'confirm_password' => 'correct horse battery staple',
+        ]);
+        check($status === 403, 'Setup accepted an invalid CSRF token');
+        [$status] = request_app('POST', '/setup', [
+            'password' => 'too short',
+            'confirm_password' => 'too short',
+        ]);
+        check($status === 400 && !$db->query('SELECT 1 FROM admin_account WHERE id = 1')->fetchColumn(), 'Setup accepted a weak password or created an account prematurely');
+        [$status] = request_app('POST', '/setup', [
+            'password' => 'correct horse battery staple',
+            'confirm_password' => 'correct horse battery staple',
+        ]);
+        check($status === 303, 'Initial admin setup failed');
+        check($cookieHeader !== $anonymousSessionCookie, 'Setup did not regenerate the session ID');
+        $account = $db->query('SELECT username, password_hash FROM admin_account WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        check(
+            $account['username'] === 'admin'
+                && $account['password_hash'] !== 'correct horse battery staple'
+                && password_verify('correct horse battery staple', $account['password_hash']),
+            'Admin password was not stored as a password hash'
+        );
+        [$status, , $location] = request_app('GET', '/setup');
+        check($status === 303 && $location === '/', 'One-time setup remained open after creating the account');
         [$status, $home] = request_app('GET', '/');
         check($status === 200 && str_contains($home, 'Mario') && str_contains($home, 'Link'), 'Collection page did not render catalog');
+        $cookieHeader = '';
+        [$status, , $location] = request_app('GET', '/');
+        check($status === 303 && $location === '/login', 'Anonymous collection access was not redirected to login');
+        [$status, , $location] = request_app('GET', '/items/new');
+        check($status === 303 && $location === '/login', 'Anonymous item form access was not protected');
+        [$status, , $location] = request_app('GET', '/export.csv');
+        check($status === 303 && $location === '/login', 'Anonymous CSV export was not protected');
+        [$status, $login] = request_app('GET', '/login');
+        check($status === 200 && str_contains($login, 'name="csrf_token"'), 'Login form did not render with CSRF protection');
+        [$status, , $location] = request_app('POST', '/import/amiibo');
+        check($status === 303 && $location === '/login', 'Anonymous catalog import was not protected');
+        [$status] = request_app('POST', '/login', [
+            'csrf_token' => 'invalid',
+            'username' => 'admin',
+            'password' => 'incorrect password',
+        ]);
+        check($status === 403, 'Login accepted an invalid CSRF token');
+        [$status, $loginError] = request_app('POST', '/login', [
+            'username' => 'admin',
+            'password' => 'incorrect password',
+        ]);
+        check($status === 401 && str_contains($loginError, 'Invalid username or password'), 'Incorrect login did not return a generic error');
+        $anonymousSessionCookie = $cookieHeader;
+        [$status, , $location] = request_app('POST', '/login', [
+            'username' => 'admin',
+            'password' => 'correct horse battery staple',
+        ]);
+        check($status === 303 && $location === '/', 'Correct login failed');
+        check($cookieHeader !== $anonymousSessionCookie, 'Successful login did not regenerate the session ID');
+        [$status, $home] = request_app('GET', '/');
+        check($status === 200, 'Authenticated collection page failed');
+        [$status] = request_app('POST', '/logout', ['csrf_token' => 'invalid']);
+        check($status === 403, 'Logout accepted an invalid CSRF token');
+        [$status, , $location] = request_app('POST', '/logout');
+        check($status === 303 && $location === '/login', 'Logout failed');
+        request_app('GET', '/login');
+        [$status, , $location] = request_app('POST', '/login', [
+            'username' => 'admin',
+            'password' => 'correct horse battery staple',
+        ]);
+        check($status === 303 && $location === '/', 'Login after logout failed');
+        [$status, $home] = request_app('GET', '/');
+        check($status === 200, 'Authenticated collection page did not load');
         check(
             str_contains($home, 'href="/static/style.css"')
                 && str_contains($home, 'action="/import/amiibo"'),
@@ -220,6 +322,37 @@ try {
         check($status === 200 && str_contains($manualDetail, 'Metroid &amp; Samus'), 'Manual item was not escaped and displayed');
         [$status] = request_app('POST', $manualLocation . '/delete');
         check($status === 303, 'Manual item deletion failed');
+
+        [$status, $passwordPage] = request_app('GET', '/password');
+        check($status === 200 && str_contains($passwordPage, 'name="csrf_token"'), 'Password change page is missing CSRF protection');
+        [$status] = request_app('POST', '/password', [
+            'csrf_token' => 'invalid',
+            'current_password' => 'correct horse battery staple',
+            'password' => 'a brand new secure password',
+            'confirm_password' => 'a brand new secure password',
+        ]);
+        check($status === 403, 'Password change accepted an invalid CSRF token');
+        [$status] = request_app('POST', '/password', [
+            'current_password' => 'incorrect',
+            'password' => 'a brand new secure password',
+            'confirm_password' => 'a brand new secure password',
+        ]);
+        check($status === 400, 'Password change accepted an incorrect current password');
+        [$status, , $location] = request_app('POST', '/password', [
+            'current_password' => 'correct horse battery staple',
+            'password' => 'a brand new secure password',
+            'confirm_password' => 'a brand new secure password',
+        ]);
+        check($status === 303 && str_contains($location, '/password?changed=1'), 'Password change failed');
+        $newHash = $db->query('SELECT password_hash FROM admin_account WHERE id = 1')->fetchColumn();
+        check(password_verify('a brand new secure password', $newHash), 'Changed password was not saved');
+        request_app('POST', '/logout');
+        request_app('GET', '/login');
+        [$status] = request_app('POST', '/login', ['username' => 'admin', 'password' => 'correct horse battery staple']);
+        check($status === 401, 'Old password remained valid after password change');
+        [$status, , $location] = request_app('POST', '/login', ['username' => 'admin', 'password' => 'a brand new secure password']);
+        check($status === 303 && $location === '/', 'New password did not authenticate');
+
     } finally {
         proc_terminate($process);
         proc_close($process);
@@ -227,6 +360,9 @@ try {
 
     $serverPort = random_int(18000, 28000);
     $baseUrl = 'http://127.0.0.1:' . $serverPort;
+    $csrfToken = null;
+    $cookieHeader = '';
+    $lastSetCookie = '';
     $environment['APP_BASE_PATH'] = '/shelf';
     $command = [PHP_BINARY];
     if (php_ini_loaded_file() === false) {
@@ -254,8 +390,8 @@ try {
     try {
         $ready = false;
         for ($attempt = 0; $attempt < 30; $attempt++) {
-            [$status] = request_app('GET', '/shelf/');
-            if ($status === 200) {
+            [$status, , $location] = request_app('GET', '/shelf/');
+            if ($status === 303 && $location === '/shelf/login') {
                 $ready = true;
                 break;
             }
@@ -263,6 +399,19 @@ try {
         }
         check($ready, 'Subdirectory PHP test server did not start');
 
+        [$status, $login] = request_app('GET', '/shelf/login');
+        check($status === 200 && str_contains($login, 'action="/shelf/login"'), 'Subdirectory login URL is incorrect');
+        [$status, , $location] = request_app('POST', '/shelf/login', [
+            'username' => 'admin',
+            'password' => 'a brand new secure password',
+        ]);
+        check($status === 303 && $location === '/shelf/', 'Subdirectory login failed');
+        check(
+            stripos($lastSetCookie, 'Path=/shelf;') !== false
+                && stripos($lastSetCookie, 'HttpOnly') !== false
+                && stripos($lastSetCookie, 'SameSite=Lax') !== false,
+            'Subdirectory session cookie is not restricted to the configured path'
+        );
         [$status, $stylesheet] = request_app('GET', '/shelf/static/style.css');
         check(
             $status === 200

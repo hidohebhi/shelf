@@ -84,7 +84,15 @@ The Alias makes `/var/www/shelf/public` the document root for requests under `/s
 
 Shelf stores the database at `$DATA_DIR/collection.db`; set `DATA_DIR` in Apache to a persistent path such as `/var/lib/shelf`. The Apache user (`www-data` in this example) must be able to write to that directory so SQLite can create/update the database and journal files. Keep `DATA_DIR` outside the web root (`public/`), including when using the Alias above. If you deploy under a different account or distribution, use that web-server user instead.
 
-Open the configured site and choose **Import amiibo catalog** in the menu (one-time, takes a minute). That pulls every amiibo plus the games that support each one, so compatibility views work right away.
+After completing admin setup, choose **Import amiibo catalog** in the menu (one-time, takes a minute). That pulls every amiibo plus the games that support each one, so compatibility views work right away.
+
+## First-run admin setup and login
+
+On the first request, Shelf redirects to a one-time setup form. Create the sole account there; its fixed username is `admin`, and you choose its password. Use at least 12 characters and no more than 72 UTF-8 bytes (the input limit of PHP's default bcrypt password hash). Shelf stores only PHP's `password_hash()` output in SQLite. Setup is disabled as soon as the first admin is created, including when setup requests arrive concurrently. Keep the host LAN-only until you have completed setup; there is no default password or general registration.
+
+After setup, sign in at the login page. Use **Change password** in the navigation to update the password; the current password is required. **Log out** ends the authenticated session. Login, setup, password changes and every collection form use CSRF protection. Session cookies are HttpOnly, SameSite=Lax, and scoped to `/shelf` when `APP_BASE_PATH=/shelf` is configured. Cookies are marked Secure on HTTPS.
+
+The example LAN URL uses plain HTTP: **HTTP does not encrypt passwords, session cookies, or any other traffic.** Authentication is not a substitute for transport security. Use Shelf only on a trusted, isolated LAN over HTTP; configure HTTPS before using it on a broader or untrusted network. For example, terminate TLS at Apache or a trusted reverse proxy and forward requests over a protected local connection.
 
 ## Existing data and backups
 
@@ -124,4 +132,4 @@ Run the dependency-free PHP tests (PHP 8.3+ with PDO SQLite required):
 php tests/run.php
 ```
 
-There is no login. Keep Shelf on your LAN, or put it behind a reverse proxy with authentication before exposing it.
+The tests exercise the legacy database migration and collection behavior as well as first-run setup, login/logout, CSRF, password changes, protected routes and the `/shelf/` base path.

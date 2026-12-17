@@ -2,6 +2,7 @@
 <h1>Add an item</h1>
 <p class="meta">Use this for games, or for anything missing from the imported catalog.</p>
 <form method="post" action="<?= e(app_url('/items')) ?>" class="copy-form">
+  <?= csrf_field() ?>
   <label>Type
     <select name="kind"><option value="game">Game</option><option value="amiibo">Amiibo</option></select>
   </label>
