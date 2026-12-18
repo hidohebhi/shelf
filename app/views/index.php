@@ -1,8 +1,8 @@
 <?php if ($msg !== ''): ?><p class="notice"><?= e($msg) ?></p><?php endif; ?>
 
 <section class="stats">
-  <div><b><?= e($stats['owned']) ?></b> owned</div>
-  <div><b><?= e($stats['wishlist']) ?></b> on wishlist</div>
+  <div><a href="<?= e(app_url('/?status=owned')) ?>"><b><?= e($stats['owned']) ?></b> owned</a></div>
+  <div><a href="<?= e(app_url('/?status=wishlist')) ?>"><b><?= e($stats['wishlist']) ?></b> on wishlist</a></div>
   <div><b>$<?= number_format($stats['spent'], 2) ?></b> spent</div>
   <div><b><?= e($stats['catalog']) ?></b> in catalog</div>
 </section>
