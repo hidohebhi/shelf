@@ -438,6 +438,19 @@ try {
             'estimated_price' => '9.50',
         ]);
         check($status === 303 && $location === '/items/' . $mario, 'Adding a wishlist copy failed');
+        [$status, $home] = request_app('GET', '/');
+        check(
+            $status === 200
+                && str_contains($home, '<a href="/?status=owned"><b>1</b> owned</a>')
+                && str_contains($home, '<a href="/?status=wishlist"><b>1</b> on wishlist</a>')
+                && str_contains($home, '<div><b>$0.00</b> spent</div>'),
+            'Owned or wishlist stats did not link to their filtered results'
+        );
+        [$status, $wishlistResults] = request_app('GET', '/?status=wishlist');
+        check(
+            $status === 200 && str_contains($wishlistResults, '>Mario<') && !str_contains($wishlistResults, '>Link<'),
+            'Wishlist stats destination did not show wishlist results'
+        );
         [$status, $detail] = request_app('GET', '/items/' . $mario);
         check($status === 200 && str_contains($detail, 'value="9.50"') && str_contains($detail, 'Search eBay'), 'Wishlist detail failed');
 
@@ -456,6 +469,11 @@ try {
         check($status === 200 && str_contains($csv, 'estimated_price') && str_contains($csv, 'Mario'), 'CSV export failed');
         [$status] = request_app('POST', '/copies/' . $copyId . '/own');
         check($status === 303, 'Wishlist-to-owned flow failed');
+        [$status, $ownedResults] = request_app('GET', '/?status=owned');
+        check(
+            $status === 200 && str_contains($ownedResults, '>Mario<') && !str_contains($ownedResults, '>Link<'),
+            'Owned stats destination did not show owned results'
+        );
         check($db->query("SELECT estimated_price FROM copies WHERE id = {$copyId}")->fetchColumn() === null, 'Owned conversion did not clear the estimate');
         $game = $db->query("SELECT id FROM items WHERE name = 'Super Mario Odyssey'")->fetchColumn();
         [$status, $gameDetail] = request_app('GET', '/items/' . $game);
@@ -597,6 +615,8 @@ try {
                 && str_contains($home, 'Mario')
                 && str_contains($home, 'href="/shelf/static/style.css"')
                 && str_contains($home, 'href="/shelf/items/new"')
+                && str_contains($home, 'href="/shelf/?status=owned"')
+                && str_contains($home, 'href="/shelf/?status=wishlist"')
                 && str_contains($home, 'action="/shelf/import/amiibo"')
                 && str_contains($home, 'const homeUrl = "/shelf/";')
                 && str_contains($home, "fetch(homeUrl + '?' + params")
